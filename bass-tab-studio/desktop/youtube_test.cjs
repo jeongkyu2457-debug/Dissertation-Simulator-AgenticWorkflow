@@ -19,12 +19,20 @@ const { chromium } = require(process.env.PW || "playwright");
   await page.click("#play");
   for (const ms of [500, 1000, 1500]) { await page.waitForTimeout(ms); await inside(`+${ms}`); }
   await page.waitForTimeout(5000);
+  await inside("after wait");
   console.log("youtube message:", await page.textContent("#msg"));
   const a = await state();
   await page.waitForTimeout(3000);
   const b = await state();
   console.log("youtube playing:", JSON.stringify(a), JSON.stringify(b));
   await page.screenshot({ path: "youtube.png" });
+  // Control: the same video on a bare page with no app code. If this is refused too, the machine is the cause.
+  const control = await browser.newPage();
+  await control.route("https://example.com/", (r) => r.fulfill({ contentType: "text/html", body: '<iframe width="640" height="360" allow="autoplay" src="https://www.youtube.com/embed/M7lc1UVf-VE?autoplay=1"></iframe>' }));
+  await control.goto("https://example.com/");
+  await control.waitForTimeout(8000);
+  const frame = control.frames().find((f) => /youtube\.com\/embed/.test(f.url()));
+  console.log("youtube control:", await frame.evaluate(() => { const v = document.querySelector("video"); return JSON.stringify({ time: v && v.currentTime, text: document.body.innerText.replace(/\s+/g, " ").slice(0, 300) }); }));
   await browser.close();
   if (!(b.playerState === 1 && b.tab > a.tab + 2 && Math.abs(b.tab - b.video) < 0.15)) throw new Error("video did not play in sync");
   console.log("youtube in sync");
