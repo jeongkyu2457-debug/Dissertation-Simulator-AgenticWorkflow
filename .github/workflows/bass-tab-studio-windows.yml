@@ -44,8 +44,8 @@ jobs:
           Start-Process $exe -ArgumentList "/S" -Wait
           $dir = "$env:LOCALAPPDATA\Programs\BassTabStudio"
           if (!(Test-Path "$dir\python\pythonw.exe")) { throw "not installed" }
-          $lnk = Get-ChildItem ([Environment]::GetFolderPath("Desktop")) -Filter *.lnk | Where-Object { (New-Object -ComObject WScript.Shell).CreateShortcut($_.FullName).TargetPath -like "*BassTabStudio*" }
-          if (!$lnk) { throw "no desktop shortcut" }
+          $lnk = Get-ChildItem ([Environment]::GetFolderPath("Desktop")) -Filter *.lnk | Where-Object Name -eq "베이스 타브 스튜디오.lnk"
+          if (!$lnk) { Get-ChildItem ([Environment]::GetFolderPath("Desktop")); throw "no desktop shortcut" }
           Start-Process $lnk.FullName
           foreach ($i in 1..30) { try { $r = Invoke-RestMethod http://127.0.0.1:47821/api/ping; break } catch { Start-Sleep 1 } }
           if ($r.app -ne "bass-tab-studio") { Get-Content "$env:LOCALAPPDATA\BassTabStudio\log.txt"; throw "server did not start" }
