@@ -2,7 +2,7 @@
 # Builds the Windows installer on Linux. Needs: makensis (nsis), curl, unzip, python3 with pip.
 # Usage: build_installer.sh WORK_DIR   -> WORK_DIR/BassTabStudio-Setup-VERSION.exe
 set -euo pipefail
-VERSION=1.0.0
+VERSION=1.1.0
 HERE=$(cd "$(dirname "$0")" && pwd)
 WORK=$(mkdir -p "$1" && cd "$1" && pwd)
 STAGE=$WORK/stage

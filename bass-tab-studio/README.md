@@ -13,6 +13,7 @@ A single-file web app that makes vertical bass practice videos: performance clip
 
 `desktop/` holds the installable version, which adds bass separation: it extracts the bass from a full mix, drafts the tab from it, and can play the bass alone or the backing without it. Everything runs on the user's computer.
 
+- A YouTube link opens in YouTube's own embedded player and drives the tab and fretboard. Nothing is downloaded, so automatic drafts and video export need a media file instead. A tab drafted from a file can be kept and used with the link.
 - `app.py` serves the page on 127.0.0.1 only and opens it in an Edge window; `separator.py` runs the ONNX models.
 - `build_installer.sh WORK_DIR` builds the setup file on Linux. The GitHub workflow builds it and tests install, separation, export and uninstall on Windows.
 - The setup file is not code-signed. See `desktop/THIRD_PARTY.txt` for components and model terms.

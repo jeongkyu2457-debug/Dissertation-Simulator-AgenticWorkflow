@@ -60,6 +60,16 @@ jobs:
           $code = $LASTEXITCODE
           Get-Content "$env:LOCALAPPDATA\BassTabStudio\log.txt"
           exit $code
+      - name: Play a real YouTube video (informational)
+        continue-on-error: true
+        run: |
+          $env:PW = "$env:RUNNER_TEMP/pw/node_modules/playwright-core"
+          node bass-tab-studio/desktop/youtube_test.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: youtube-screenshot
+          path: youtube.png
+          if-no-files-found: ignore
       - name: Reinstall over the running program, then uninstall
         run: |
           $ErrorActionPreference = "Stop"
