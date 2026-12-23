@@ -1,0 +1,73 @@
+name: Bass Tab Studio Windows installer
+
+on:
+  push:
+    paths:
+      - "bass-tab-studio/**"
+      - ".github/workflows/bass-tab-studio-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+      - run: bass-tab-studio/desktop/build_installer.sh "$RUNNER_TEMP/build"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BassTabStudio-Setup
+          path: ${{ runner.temp }}/build/BassTabStudio-Setup-*.exe
+          compression-level: 0
+
+  test:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: BassTabStudio-Setup
+          path: setup
+      - name: Install silently and start from the desktop shortcut
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = Get-ChildItem setup/*.exe
+          Start-Process $exe -ArgumentList "/S" -Wait
+          $dir = "$env:LOCALAPPDATA\Programs\BassTabStudio"
+          if (!(Test-Path "$dir\python\pythonw.exe")) { throw "not installed" }
+          $lnk = Get-ChildItem ([Environment]::GetFolderPath("Desktop")) -Filter *.lnk | Where-Object { (New-Object -ComObject WScript.Shell).CreateShortcut($_.FullName).TargetPath -like "*BassTabStudio*" }
+          if (!$lnk) { throw "no desktop shortcut" }
+          Start-Process $lnk.FullName
+          foreach ($i in 1..30) { try { $r = Invoke-RestMethod http://127.0.0.1:47821/api/ping; break } catch { Start-Sleep 1 } }
+          if ($r.app -ne "bass-tab-studio") { Get-Content "$env:LOCALAPPDATA\BassTabStudio\log.txt"; throw "server did not start" }
+          Start-Sleep 3
+          if (!(Get-CimInstance Win32_Process -Filter "name='msedge.exe'" | Where-Object CommandLine -like "*--app=http://127.0.0.1:47821*")) { throw "app window did not open" }
+          "installed, started, window open"
+      - name: Separate, transcribe and export in Edge
+        run: |
+          npm install --no-save --prefix "$env:RUNNER_TEMP/pw" playwright-core@1.49.1 | Out-Null
+          $env:PW = "$env:RUNNER_TEMP/pw/node_modules/playwright-core"
+          node bass-tab-studio/desktop/smoke_test.cjs
+          $code = $LASTEXITCODE
+          Get-Content "$env:LOCALAPPDATA\BassTabStudio\log.txt"
+          exit $code
+      - name: Reinstall over the running program, then uninstall
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = "$env:LOCALAPPDATA\Programs\BassTabStudio"
+          Start-Process (Get-ChildItem setup/*.exe) -ArgumentList "/S" -Wait
+          if (!(Test-Path "$dir\python\pythonw.exe")) { throw "reinstall failed" }
+          if (Get-Process pythonw -ErrorAction SilentlyContinue) { throw "old copy still running" }
+          Start-Process "$dir\uninstall.exe" -ArgumentList "/S" -Wait
+          foreach ($i in 1..30) { if (!(Test-Path $dir)) { break }; Start-Sleep 1 }
+          if (Test-Path $dir) { Get-ChildItem -Recurse $dir | Select-Object -First 20; throw "files left behind" }
+          "removed cleanly"

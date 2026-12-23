@@ -1,0 +1,9 @@
+Bass Tab Studio for Windows includes:
+
+- Python 3.12 (PSF License)
+- NumPy (BSD 3-Clause; license files are inside python/Lib/site-packages/numpy-*.dist-info)
+- ONNX Runtime (MIT License)
+- Microsoft Visual C++ runtime libraries
+- KUIELab MDX-Net bass models "kuielab_a_bass" and "kuielab_b_bass", downloaded from the
+  TRvlvr/model_repo release "all_public_uvr_models" on GitHub. The release does not state
+  licence terms for the model files; check with their authors before commercial use.

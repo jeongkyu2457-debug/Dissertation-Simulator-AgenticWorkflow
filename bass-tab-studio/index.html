@@ -47,6 +47,7 @@ dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px;margin:0}d
 <p>연주 영상에 움직이는 타브와 지판을 얹어 세로 연습 영상을 만듭니다. 지금 보이는 곡은 직접 만든 예시입니다.</p>
 <div class="row"><label class="file">영상·음원 불러오기<input id="media" type="file" accept="video/*,audio/*"></label>
 <button id="auto" disabled>타브 초안 자동 생성</button><button id="unload" hidden>영상 빼기</button></div>
+<div class="row" id="deskrow" hidden><button id="split" class="main" disabled>베이스 분리해서 타브 만들기</button><select id="track" aria-label="들을 소리" disabled><option value="mix">원래 소리</option><option value="bass">베이스만</option><option value="back">베이스 뺀 반주</option></select><button id="wav" disabled>베이스 WAV 저장</button></div>
 <output id="msg" role="status"></output>
 <h2>타브</h2>
 <div class="row" style="margin:0 0 10px"><button id="ins" aria-pressed="false">지판 눌러 입력</button>
@@ -139,7 +140,7 @@ const DEMO={title:'Night Ferry',sub:'오리지널 예제 그루브',tag:'5현 �
 29 0.5 E3
 29.5 0.5 E0
 30 2 E1`};
-let P,song,ac,master,recDest,mediaNode,el=null,mediaURL,mediaFile,pos=0,playing=false,last=0,t0=0,p0=0,A=null,B=null,sched=0,live=[],hist=[],cam=null,wood,exporting=null,taps=[],metro=false,synth=true,inserting=false,muted=false;
+let P,song,ac,master,recDest,mediaNode,el=null,mediaURL,mediaFile,pos=0,playing=false,last=0,t0=0,p0=0,A=null,B=null,sched=0,live=[],hist=[],cam=null,wood,exporting=null,desk=false,splitting=0,stem=null,aux=null,mixGain=null,taps=[],metro=false,synth=true,inserting=false,muted=false;
 
 /* ---------- song text ---------- */
 function parse(text,rows){const s={notes:[],heads:[],tips:[],errs:[]};
@@ -184,7 +185,7 @@ const num=v=>String(+v.toFixed(2));
 
 /* ---------- sound ---------- */
 function audio(){if(!ac){ac=new(window.AudioContext||window.webkitAudioContext)();master=ac.createGain();master.connect(ac.destination);recDest=ac.createMediaStreamDestination();master.connect(recDest)}
- if(el&&!mediaNode){mediaNode=ac.createMediaElementSource(el);mediaNode.connect(master)}ac.resume();return ac}
+ if(el&&!mediaNode){mediaNode=ac.createMediaElementSource(el);mixGain=ac.createGain();mixGain.gain.value=aux?0:1;mediaNode.connect(mixGain).connect(master)}ac.resume();return ac}
 const bufs={};function pluck(m,x){const k=x?'x':m;if(bufs[k])return bufs[k];const sr=ac.sampleRate,N=Math.round(sr/(440*2**(((x?40:m)-69)/12))-.5),n=x?sr*.12|0:sr*3,b=ac.createBuffer(1,n,sr),d=b.getChannelData(0);let l=0;
  for(let i=0;i<N&&i<n;i++){l+=.18*((Math.random()*2-1)-l);d[i]=l*1.6}
  for(let i=N;i<n;i++)d[i]=(x?.8:.997)*.5*(d[i-N]+(i>N?d[i-N-1]:0));return bufs[k]=b}
@@ -197,12 +198,12 @@ function schedule(){if(!playing)return;const r=+$('rate').value,to=Math.min(pos+
 
 /* ---------- transport ---------- */
 async function play(){audio();if(pos>=length()-.02)seek(A||0);if(A!=null&&B!=null&&(pos<A||pos>=B))seek(A);const r=+$('rate').value;
- if(el){el.playbackRate=r;el.preservesPitch=true;try{await el.play()}catch{return say('이 파일을 재생할 수 없습니다. MP4나 MP3로 바꿔 다시 불러오세요.')}}
+ if(el){el.playbackRate=r;el.preservesPitch=true;if(aux){aux.el.playbackRate=r;aux.el.currentTime=pos;aux.el.play().catch(()=>{})}try{await el.play()}catch{return say('이 파일을 재생할 수 없습니다. MP4나 MP3로 바꿔 다시 불러오세요.')}}
  p0=pos;t0=ac.currentTime;sched=pos-1e-4;playing=true;$('play').textContent='멈춤'}
-function pause(){playing=false;hush();if(el)el.pause();$('play').textContent='재생'}
-function seek(t){pos=Math.max(0,Math.min(t,length()));if(el)el.currentTime=pos;hush();sched=pos-1e-4;p0=pos;if(ac)t0=ac.currentTime}
+function pause(){playing=false;hush();if(el)el.pause();if(aux)aux.el.pause();$('play').textContent='재생'}
+function seek(t){pos=Math.max(0,Math.min(t,length()));if(el)el.currentTime=pos;if(aux)aux.el.currentTime=pos;hush();sched=pos-1e-4;p0=pos;if(ac)t0=ac.currentTime}
 function advance(now){const dt=Math.min(.1,(now-last)/1000);last=now;if(!playing)return;const r=+$('rate').value;
- if(el){const c=el.currentTime;pos=Math.abs(pos-c)>.08?c:pos+dt*r+(c-pos-dt*r)*.12;if(el.ended)pos=length()}else pos=p0+(ac.currentTime-t0)*r;
+ if(el){const c=el.currentTime;pos=Math.abs(pos-c)>.08?c:pos+dt*r+(c-pos-dt*r)*.12;if(el.ended)pos=length();if(aux&&!aux.el.seeking&&!el.seeking&&!aux.el.ended&&Math.abs(aux.el.currentTime-c)>.07)aux.el.currentTime=c}else pos=p0+(ac.currentTime-t0)*r;
  if(!exporting&&A!=null&&B!=null&&pos>=B)return seek(A);
  if(pos>=length()){pos=length();exporting?exporting.finish():pause()}}
 
@@ -282,19 +283,38 @@ const toggle=(id,fn)=>$(id).onclick=()=>{const v=$(id).getAttribute('aria-presse
 toggle('ins',v=>{inserting=v;pause();say(v?'미리보기의 지판을 누르면 현재 위치에 음이 들어가고 다음 위치로 넘어갑니다.':'')});toggle('mute',v=>muted=v);toggle('click',v=>metro=v);toggle('syn',v=>{synth=v;hush()});
 $('rest').onclick=()=>{pause();stepBy(+$('step').value)};$('undo').onclick=()=>{if(hist.at(-1)!==P.tab)hist.push(P.tab);if(hist.length>1){hist.pop();setTab(hist.at(-1))}};
 $('play').onclick=()=>playing?pause():play();$('home').onclick=()=>seek(A||0);$('seek').oninput=()=>seek(+$('seek').value*length());
-$('rate').onchange=()=>{if(el)el.playbackRate=+$('rate').value;if(ac)seek(pos)};
+$('rate').onchange=()=>{if(el)el.playbackRate=+$('rate').value;if(aux)aux.el.playbackRate=+$('rate').value;if(ac)seek(pos)};
 const loopUI=()=>{$('la').setAttribute('aria-pressed',A!=null);$('lb').setAttribute('aria-pressed',B!=null)};
 $('la').onclick=()=>{A=A==null?pos:null;if(A!=null&&B!=null&&B<=A)B=null;loopUI()};$('lb').onclick=()=>{if(B!=null)B=null;else if(pos>(A||0)+.1){B=pos;A??=0}else say('B는 A보다 뒤에서 누르세요.');loopUI()};
 $('tap').onclick=()=>{const n=performance.now();if(taps.length&&n-taps.at(-1)>2000)taps=[];taps.push(n);if(taps.length>8)taps.shift();if(taps.length>3){P.bpm=Math.min(300,Math.max(30,+(60000*(taps.length-1)/(n-taps[0])).toFixed(1)));$('bpm').value=P.bpm;store();say(`${P.bpm} BPM`)}else say('박자에 맞춰 네 번 이상 누르세요.')};
 $('here').onclick=()=>{P.off=+pos.toFixed(3);$('off').value=P.off;store()};
-function unload(){pause();if(mediaNode)mediaNode.disconnect();mediaNode=null;if(mediaURL)URL.revokeObjectURL(mediaURL);el=mediaURL=mediaFile=null;$('auto').disabled=true;$('unload').hidden=true;A=B=null;loopUI();seek(0)}
+function unload(){pause();cancelSplit();dropAux();stem=null;for(const i of['split','track','wav'])$(i).disabled=true;$('track').value='mix';if(mediaNode)mediaNode.disconnect();mediaNode=null;if(mediaURL)URL.revokeObjectURL(mediaURL);el=mediaURL=mediaFile=null;$('auto').disabled=true;$('unload').hidden=true;A=B=null;loopUI();seek(0)}
 $('unload').onclick=()=>{unload();say('')};
 $('media').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;unload();mediaFile=f;mediaURL=URL.createObjectURL(f);el=document.createElement('video');el.playsInline=true;el.preload='auto';const me=el;
- el.onloadeddata=()=>{if(el!=me)return;$('auto').disabled=false;$('unload').hidden=false;if(synth)$('syn').click();seek(0);say(`${f.name} 준비 완료. BPM과 첫 박 위치를 맞춰 주세요.`)};el.onerror=()=>{if(el!=me)return;unload();say('이 파일은 열 수 없습니다. MP4, MP3, WAV 파일로 시도하세요.')};el.src=mediaURL};
-$('auto').onclick=async()=>{const f=mediaFile;pause();audio();$('auto').disabled=true;try{say('소리를 읽는 중…');const b=await ac.decodeAudioData(await f.arrayBuffer()),x=new Float32Array(b.length);for(let c=0;c<b.numberOfChannels;c++){const d=b.getChannelData(c);for(let i=0;i<x.length;i++)x[i]+=d[i]/b.numberOfChannels}
- const n=await transcribe(x,b.sampleRate,ROWS[P.tune],p=>say(`음을 찾는 중 ${Math.round(p*100)}%`));if(mediaFile!=f)return;if(!n.length)return say('베이스 음을 찾지 못했습니다. 베이스 소리가 더 크게 들리는 파일을 써 보세요.');
+ el.onloadeddata=()=>{if(el!=me)return;$('auto').disabled=$('split').disabled=false;$('unload').hidden=false;if(synth)$('syn').click();seek(0);say(`${f.name} 준비 완료. BPM과 첫 박 위치를 맞춰 주세요.`)};el.onerror=()=>{if(el!=me)return;unload();say('이 파일은 열 수 없습니다. MP4, MP3, WAV 파일로 시도하세요.')};el.src=mediaURL};
+async function decode(f){const b=await ac.decodeAudioData(await f.arrayBuffer());if(b.sampleRate==44100)return b;const o=new OfflineAudioContext(2,Math.ceil(b.duration*44100),44100),n=o.createBufferSource();n.buffer=b;n.connect(o.destination);n.start();return o.startRendering()}
+async function draft(x,rate,ok){const n=await transcribe(x,rate,ROWS[P.tune],p=>say(`음을 찾는 중 ${Math.round(p*100)}%`));if(!ok())return;if(!n.length)return say('베이스 음을 찾지 못했습니다. 베이스 소리가 더 크게 들리는 파일을 써 보세요.');
  const keep=P.tab===DEMO.tab?'':P.tab.split('\n').filter(l=>/^\s*[>#]/.test(l)).join('\n')+'\n';setTab(keep+n.map(q=>`${num(toBeat(q.t))} ${num(Math.max(.05,q.d/spb()))} ${q.name}`).join('\n'));say(`${n.length}개 음으로 초안을 만들었습니다. 들으면서 틀린 음을 고치세요. 이전 타브는 되돌리기로 복구됩니다.`)}
- catch(e){say('이 파일의 소리를 읽을 수 없습니다. WAV나 MP3로 바꿔 시도하세요.')}finally{$('auto').disabled=!mediaFile}};
+const NOREAD='이 파일의 소리를 읽을 수 없습니다. WAV나 MP3로 바꿔 시도하세요.';
+$('auto').onclick=async()=>{const f=mediaFile;pause();audio();$('auto').disabled=true;try{say('소리를 읽는 중…');const b=await decode(f),x=new Float32Array(b.length);for(let c=0;c<b.numberOfChannels;c++){const d=b.getChannelData(c);for(let i=0;i<x.length;i++)x[i]+=d[i]/b.numberOfChannels}await draft(x,b.sampleRate,()=>mediaFile==f)}catch(e){say(NOREAD)}finally{$('auto').disabled=!mediaFile}};
+
+/* ---------- desktop version: bass separation ---------- */
+function wavBlob(pcm){const h=new DataView(new ArrayBuffer(44)),w=(o,t)=>[...t].forEach((c,i)=>h.setUint8(o+i,c.charCodeAt(0)));w(0,'RIFF');h.setUint32(4,36+pcm.byteLength,true);w(8,'WAVEfmt ');h.setUint32(16,16,true);h.setUint16(20,1,true);h.setUint16(22,2,true);h.setUint32(24,44100,true);h.setUint32(28,176400,true);h.setUint16(32,4,true);h.setUint16(34,16,true);w(36,'data');h.setUint32(40,pcm.byteLength,true);return new Blob([h,pcm],{type:'audio/wav'})}
+function dropAux(){if(aux){aux.el.pause();aux.node.disconnect();URL.revokeObjectURL(aux.url);aux=null}if(mixGain)mixGain.gain.value=1}
+function cancelSplit(){if(splitting){splitting=0;fetch('/api/cancel',{method:'POST'}).catch(()=>{});$('split').textContent='베이스 분리해서 타브 만들기'}}
+$('track').onchange=()=>{if(playing)pause();dropAux();const k=$('track').value;if(k=='mix'||!stem)return;audio();let pcm=stem.bass;if(k=='back'){pcm=new Int16Array(stem.mix.length);for(let i=0;i<pcm.length;i++)pcm[i]=Math.max(-32768,Math.min(32767,stem.mix[i]-stem.bass[i]))}
+ const url=URL.createObjectURL(wavBlob(pcm)),e=new Audio(url),node=ac.createMediaElementSource(e);e.preservesPitch=true;node.connect(master);aux={el:e,url,node};mixGain.gain.value=0;seek(pos)};
+$('wav').onclick=()=>save(fname()+'-bass.wav',wavBlob(stem.bass));
+$('split').onclick=async()=>{if(splitting){cancelSplit();return say('베이스 분리를 취소했습니다.')}const f=mediaFile,me=splitting=Date.now(),mine=()=>splitting==me&&mediaFile==f;pause();audio();$('split').textContent='분리 취소';
+ try{say('소리를 읽는 중…');let b;try{b=await decode(f)}catch{return say(NOREAD)}if(!mine())return;if(b.duration>899)return say('15분보다 긴 파일은 분리할 수 없습니다. 필요한 부분만 잘라서 불러오세요.');
+  const l=b.getChannelData(0),r=b.getChannelData(b.numberOfChannels>1?1:0),mix=new Int16Array(l.length*2),q=v=>Math.max(-1,Math.min(1,v))*32767;for(let i=0;i<l.length;i++){mix[2*i]=q(l[i]);mix[2*i+1]=q(r[i])}
+  say('베이스를 분리하는 중 0%');const t0=performance.now(),res=await fetch('/api/separate',{method:'POST',body:mix});if(!res.ok)throw Error(res.status);const{id}=await res.json();
+  for(;;){await new Promise(z=>setTimeout(z,700));if(!mine())return;const j=await(await fetch('/api/job')).json();if(j.id!=id)return say('다른 창에서 분리를 새로 시작해 이 작업은 멈췄습니다.');if(j.state=='error')throw Error(j.error);if(j.state=='done')break;const s=(performance.now()-t0)/1000,left=j.progress>.08?Math.ceil(s/j.progress*(1-j.progress)):0;say(`베이스를 분리하는 중 ${Math.round(j.progress*100)}%${left?` · 약 ${left>90?Math.round(left/60)+'분':left+'초'} 남음`:''}`)}
+  const out=await fetch('/api/result');if(!out.ok)throw Error(out.status);const bass=new Int16Array(await out.arrayBuffer());if(!mine())return;stem={mix,bass};dropAux();$('track').value='mix';$('track').disabled=$('wav').disabled=false;
+  const x=new Float32Array(bass.length/2);for(let i=0;i<x.length;i++)x[i]=(bass[2*i]+bass[2*i+1])/65536;await draft(x,44100,mine)}
+ catch(e){if(mine())say(e.message=='memory'?'메모리가 부족합니다. 다른 프로그램을 닫거나 파일을 짧게 잘라 다시 시도하세요.':`베이스를 분리하지 못했습니다(${e.message}). 프로그램을 다시 실행한 뒤 시도하세요.`)}
+ finally{if(splitting==me){splitting=0;$('split').textContent='베이스 분리해서 타브 만들기'}}};
+if(location.protocol=='http:'&&location.hostname=='127.0.0.1'){const ping=()=>fetch('/api/ping').then(r=>r.json()).then(j=>{if(j.app=='bass-tab-studio'&&!desk){desk=true;$('deskrow').hidden=false}}).catch(()=>{if(desk&&!splitting)say('프로그램이 종료되었습니다. 바탕화면 아이콘으로 다시 실행하세요.')});ping();setInterval(ping,15000)}
 async function save(name,blob){if(window.claude?.use){let d=null;try{d=await claude.use('downloads')}catch{}if(!d)return say('이 화면에서는 파일을 저장할 수 없습니다. index.html을 내려받아 브라우저에서 열면 됩니다.');try{await d.save({filename:name,data:blob});say(`${name} 저장 완료`)}catch(e){say('저장하지 못했습니다. 다시 시도하세요. '+(e?.message||''))}return}
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);say(`${name} 저장 완료`)}
 const fname=()=>(P.title.replace(/[\\/:*?"<>|]/g,'').trim()||'bass-tab');
