@@ -54,7 +54,7 @@ jobs:
           "installed, started, window open"
       - name: Separate, transcribe and export in Edge
         run: |
-          npm install --no-save --prefix "$env:RUNNER_TEMP/pw" playwright-core@1.49.1 | Out-Null
+          npm install --no-save --prefix "$env:RUNNER_TEMP/pw" playwright-core@1.66.1 | Out-Null
           $env:PW = "$env:RUNNER_TEMP/pw/node_modules/playwright-core"
           node bass-tab-studio/desktop/smoke_test.cjs
           $code = $LASTEXITCODE
